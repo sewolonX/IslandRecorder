@@ -24,6 +24,10 @@ class AppDataStore(
             booleanPreferencesKey("stop_on_lock_screen")
         val BYPASS_SCREEN_SHARE_PROTECTION: Preferences.Key<Boolean> =
             booleanPreferencesKey("bypass_screen_share_protection")
+        val BYPASS_ANDROID_SCREEN_SHARE_PROTECTION: Preferences.Key<Boolean> =
+            booleanPreferencesKey("bypass_android_screen_share_protection")
+        val BYPASS_COLOROS_SCREEN_SHARE_PROTECTION: Preferences.Key<Boolean> =
+            booleanPreferencesKey("bypass_coloros_screen_share_protection")
         val BYPASS_FOCUS_ISLAND: Preferences.Key<Boolean> = booleanPreferencesKey("bypass_focus_island")
         val TILE_STYLE: Preferences.Key<String> = stringPreferencesKey("tile_style")
         val STORAGE_TREE_URI: Preferences.Key<String> = stringPreferencesKey("storage_tree_uri")

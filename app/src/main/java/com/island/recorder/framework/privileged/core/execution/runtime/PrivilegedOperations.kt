@@ -6,6 +6,11 @@ interface PrivilegedOperations {
     fun setShowTouches(enabled: Boolean): Boolean
     fun isScreenShareProtectionEnabled(): Boolean
     fun setScreenShareProtectionEnabled(enabled: Boolean): Boolean
+    fun readPlatformScreenShareProtection(android: Boolean, colorOs: Boolean): ScreenShareProtectionSettings?
+    fun disablePlatformScreenShareProtection(android: Boolean, colorOs: Boolean): Boolean
+    fun restorePlatformScreenShareProtection(
+        settings: ScreenShareProtectionSettings, android: Boolean, colorOs: Boolean
+    ): Boolean
     fun getMiuiMediaProjectionMode(packageName: String, uid: Int): Int?
     fun setMiuiMediaProjectionMode(packageName: String, uid: Int, mode: Int): Boolean
     fun setProjectMediaAllowed(packageName: String, uid: Int, allowed: Boolean): Boolean

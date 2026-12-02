@@ -95,6 +95,10 @@ class AppSettingsRepositoryImpl(
                 stopOnLockScreen = prefs[AppDataStore.STOP_ON_LOCK_SCREEN] ?: false,
                 bypassScreenShareProtection =
                     prefs[AppDataStore.BYPASS_SCREEN_SHARE_PROTECTION] ?: true,
+                bypassAndroidScreenShareProtection =
+                    prefs[AppDataStore.BYPASS_ANDROID_SCREEN_SHARE_PROTECTION] ?: false,
+                bypassColorOsScreenShareProtection =
+                    prefs[AppDataStore.BYPASS_COLOROS_SCREEN_SHARE_PROTECTION] ?: false,
                 bypassFocusIsland = prefs[AppDataStore.BYPASS_FOCUS_ISLAND] ?: false,
                 tileStyle = safeValueOf(prefs[AppDataStore.TILE_STYLE], TileStyle.DEFAULT),
                 skipStartConfirmation = prefs[AppDataStore.SKIP_START_CONFIRMATION] ?: false
@@ -187,6 +191,18 @@ class AppSettingsRepositoryImpl(
                 )
             )
 
+            BooleanSetting.BypassAndroidScreenShareProtection -> preferences.copy(
+                recordingSettings = preferences.recordingSettings.copy(
+                    bypassAndroidScreenShareProtection = value
+                )
+            )
+
+            BooleanSetting.BypassColorOsScreenShareProtection -> preferences.copy(
+                recordingSettings = preferences.recordingSettings.copy(
+                    bypassColorOsScreenShareProtection = value
+                )
+            )
+
             BooleanSetting.BypassFocusIsland -> preferences.copy(
                 recordingSettings = preferences.recordingSettings.copy(bypassFocusIsland = value)
             )
@@ -218,6 +234,10 @@ class AppSettingsRepositoryImpl(
             BooleanSetting.StopOnLockScreen -> AppDataStore.STOP_ON_LOCK_SCREEN
             BooleanSetting.BypassScreenShareProtection ->
                 AppDataStore.BYPASS_SCREEN_SHARE_PROTECTION
+            BooleanSetting.BypassAndroidScreenShareProtection ->
+                AppDataStore.BYPASS_ANDROID_SCREEN_SHARE_PROTECTION
+            BooleanSetting.BypassColorOsScreenShareProtection ->
+                AppDataStore.BYPASS_COLOROS_SCREEN_SHARE_PROTECTION
             BooleanSetting.BypassFocusIsland -> AppDataStore.BYPASS_FOCUS_ISLAND
             BooleanSetting.HideLauncherIcon -> AppDataStore.HIDE_LAUNCHER_ICON
             BooleanSetting.LiveUpdateNotification -> AppDataStore.LIVE_UPDATE_NOTIFICATION

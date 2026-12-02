@@ -464,6 +464,44 @@ fun SettingsPage(
                         onCheckedChange = viewModel::setScreenShareProtectionBypassed
                     )
                     SwitchPreference(
+                        title = stringResource(R.string.bypass_android_screen_share_protection),
+                        summary = stringResource(
+                            if (selectedAuthorizerAvailable) {
+                                R.string.bypass_android_screen_share_protection_summary
+                            } else {
+                                R.string.permission_privilege
+                            }
+                        ),
+                        checked = currentSettings.bypassAndroidScreenShareProtection,
+                        enabled = selectedAuthorizerAvailable,
+                        onCheckedChange = { checked ->
+                            scope.launch {
+                                appSettingsRepo.putBoolean(
+                                    BooleanSetting.BypassAndroidScreenShareProtection, checked
+                                )
+                            }
+                        }
+                    )
+                    SwitchPreference(
+                        title = stringResource(R.string.bypass_coloros_screen_share_protection),
+                        summary = stringResource(
+                            if (selectedAuthorizerAvailable) {
+                                R.string.bypass_coloros_screen_share_protection_summary
+                            } else {
+                                R.string.permission_privilege
+                            }
+                        ),
+                        checked = currentSettings.bypassColorOsScreenShareProtection,
+                        enabled = selectedAuthorizerAvailable,
+                        onCheckedChange = { checked ->
+                            scope.launch {
+                                appSettingsRepo.putBoolean(
+                                    BooleanSetting.BypassColorOsScreenShareProtection, checked
+                                )
+                            }
+                        }
+                    )
+                    SwitchPreference(
                         title = stringResource(R.string.bypass_focus_island),
                         summary = stringResource(
                             if (selectedAuthorizerAvailable) {

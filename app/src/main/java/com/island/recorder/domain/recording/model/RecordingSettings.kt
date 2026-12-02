@@ -118,6 +118,8 @@ data class RecordingSettings(
     val showTouches: Boolean = false,
     val stopOnLockScreen: Boolean = false,
     val bypassScreenShareProtection: Boolean = true,
+    val bypassAndroidScreenShareProtection: Boolean = false,
+    val bypassColorOsScreenShareProtection: Boolean = false,
     val bypassFocusIsland: Boolean = false,
     val tileStyle: TileStyle = TileStyle.DEFAULT,
     val skipStartConfirmation: Boolean = false

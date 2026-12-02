@@ -33,10 +33,17 @@ class DefaultPrivilegedService private constructor(
         private const val SETTING_SHOW_TOUCHES = "show_touches"
         private const val SETTING_SCREEN_SHARE_PROTECTION = "screen_share_protection"
         private const val SETTING_SCREEN_SHARE_PROTECTION_ON = "screen_share_protection_on"
+        private const val SETTING_ANDROID_SCREEN_SHARE_PROTECTION_DISABLED =
+            "disable_screen_share_protections_for_apps_and_notifications"
+        private const val SETTING_COLOROS_SCREEN_SHARE_PROTECTION = "screen_sharing_protection"
         private const val SETTING_ENABLED = "1"
         private const val SETTING_DISABLED = "0"
         private const val CALL_METHOD_GET_SECURE = "GET_secure"
         private const val CALL_METHOD_PUT_SECURE = "PUT_secure"
+        private const val CALL_METHOD_DELETE_SECURE = "DELETE_secure"
+        private const val CALL_METHOD_GET_GLOBAL = "GET_global"
+        private const val CALL_METHOD_PUT_GLOBAL = "PUT_global"
+        private const val CALL_METHOD_DELETE_GLOBAL = "DELETE_global"
         private const val CALL_METHOD_GET_SYSTEM = "GET_system"
         private const val CALL_METHOD_PUT_SYSTEM = "PUT_system"
         private const val CALL_METHOD_USER_KEY = "_user"
@@ -221,6 +228,87 @@ class DefaultPrivilegedService private constructor(
         }
     }
 
+    override fun readPlatformScreenShareProtection(
+        android: Boolean, colorOs: Boolean
+    ): ScreenShareProtectionSettings? = try {
+        ScreenShareProtectionSettings(
+            androidDisabled = if (android) getSettingWithHookedProvider(
+                Settings.Global::class.java, CALL_METHOD_GET_GLOBAL,
+                SETTING_ANDROID_SCREEN_SHARE_PROTECTION_DISABLED
+            ) else null,
+            colorOsEnabled = if (colorOs) getSecureSettingWithHookedProvider(
+                SETTING_COLOROS_SCREEN_SHARE_PROTECTION
+            ) else null
+        )
+    } catch (e: Exception) {
+        Timber.tag(TAG).e(e, "Failed to read platform screen share protection")
+        null
+    }
+
+    override fun disablePlatformScreenShareProtection(android: Boolean, colorOs: Boolean): Boolean = try {
+        if (android) putSettingWithHookedProvider(
+            Settings.Global::class.java,
+            requireNotNull(Settings.Global.CONTENT_URI.authority),
+            CALL_METHOD_PUT_GLOBAL,
+            SETTING_ANDROID_SCREEN_SHARE_PROTECTION_DISABLED,
+            SETTING_ENABLED
+        )
+        if (colorOs) putSecureSettingWithHookedProvider(
+            SETTING_COLOROS_SCREEN_SHARE_PROTECTION, SETTING_DISABLED
+        )
+        (!android || getSettingWithHookedProvider(
+            Settings.Global::class.java, CALL_METHOD_GET_GLOBAL,
+            SETTING_ANDROID_SCREEN_SHARE_PROTECTION_DISABLED
+        ) == SETTING_ENABLED) &&
+            (!colorOs || getSecureSettingWithHookedProvider(
+                SETTING_COLOROS_SCREEN_SHARE_PROTECTION
+            ) == SETTING_DISABLED)
+    } catch (e: Exception) {
+        Timber.tag(TAG).e(e, "Failed to disable platform screen share protection")
+        false
+    }
+
+    override fun restorePlatformScreenShareProtection(
+        settings: ScreenShareProtectionSettings, android: Boolean, colorOs: Boolean
+    ): Boolean {
+        val androidRestored = !android || runCatching {
+            restoreSetting(
+                Settings.Global::class.java, CALL_METHOD_PUT_GLOBAL, CALL_METHOD_DELETE_GLOBAL,
+                SETTING_ANDROID_SCREEN_SHARE_PROTECTION_DISABLED, settings.androidDisabled
+            )
+        }.onFailure { Timber.tag(TAG).e(it, "Failed to restore Android protection") }.isSuccess
+        val colorOsRestored = !colorOs || runCatching {
+            restoreSetting(
+                Settings.Secure::class.java, CALL_METHOD_PUT_SECURE, CALL_METHOD_DELETE_SECURE,
+                SETTING_COLOROS_SCREEN_SHARE_PROTECTION, settings.colorOsEnabled
+            )
+        }.onFailure { Timber.tag(TAG).e(it, "Failed to restore ColorOS protection") }.isSuccess
+        return androidRestored && colorOsRestored && runCatching {
+            (!android || getSettingWithHookedProvider(
+                Settings.Global::class.java, CALL_METHOD_GET_GLOBAL,
+                SETTING_ANDROID_SCREEN_SHARE_PROTECTION_DISABLED
+            ) == settings.androidDisabled) &&
+                (!colorOs || getSecureSettingWithHookedProvider(
+                    SETTING_COLOROS_SCREEN_SHARE_PROTECTION
+                ) == settings.colorOsEnabled)
+        }.getOrElse {
+            Timber.tag(TAG).e(it, "Failed to verify restored protection")
+            false
+        }
+    }
+
+    private fun restoreSetting(
+        settingsClass: Class<*>, putMethod: String, deleteMethod: String,
+        name: String, value: String?
+    ) {
+        val authority = requireNotNull(Settings.Secure.CONTENT_URI.authority)
+        if (value == null) {
+            putSettingWithHookedProvider(settingsClass, authority, deleteMethod, name, null)
+        } else {
+            putSettingWithHookedProvider(settingsClass, authority, putMethod, name, value)
+        }
+    }
+
     private fun setScreenShareProjectBlackList(enabled: Boolean): Boolean {
         return try {
             if (enabled) {
@@ -266,7 +354,7 @@ class DefaultPrivilegedService private constructor(
         authority: String,
         callMethod: String,
         name: String,
-        value: String
+        value: String?
     ) {
         val targetBinder = runtime.settingsBinder(reflect, settingsClass)
             ?: throw IllegalStateException("Privileged Settings binder is unavailable")
@@ -296,9 +384,14 @@ class DefaultPrivilegedService private constructor(
         )
     }
 
-    private fun getSecureSettingWithHookedProvider(name: String): String? {
-        val targetBinder = runtime.settingsBinder(reflect, Settings.Secure::class.java)
-            ?: throw IllegalStateException("Privileged Settings.Secure binder is unavailable")
+    private fun getSecureSettingWithHookedProvider(name: String): String? =
+        getSettingWithHookedProvider(Settings.Secure::class.java, CALL_METHOD_GET_SECURE, name)
+
+    private fun getSettingWithHookedProvider(
+        settingsClass: Class<*>, callMethod: String, name: String
+    ): String? {
+        val targetBinder = runtime.settingsBinder(reflect, settingsClass)
+            ?: throw IllegalStateException("Privileged Settings binder is unavailable")
         val provider = hookedContentProvider(targetBinder)
         val extras = Bundle().apply {
             putInt(CALL_METHOD_USER_KEY, android.os.Process.myUid() / 100000)
@@ -317,7 +410,7 @@ class DefaultPrivilegedService private constructor(
             ),
             runtime.settingsResolverContext(context).attributionSource,
             requireNotNull(Settings.Secure.CONTENT_URI.authority),
-            CALL_METHOD_GET_SECURE,
+            callMethod,
             name,
             extras
         )

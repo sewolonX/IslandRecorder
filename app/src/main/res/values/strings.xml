@@ -62,6 +62,10 @@
     <string name="bypass_screen_share_protection">Bypass Xiaomi Screen Share Protection</string>
     <string name="bypass_screen_share_protection_summary">Temporarily disable Xiaomi screen share protection while recording and restore it afterward</string>
     <string name="bypass_screen_share_protection_os4_summary">Disable Xiaomi screen share protection</string>
+    <string name="bypass_android_screen_share_protection">Bypass Android Screen Share Protection</string>
+    <string name="bypass_android_screen_share_protection_summary">Temporarily disable Android screen share protection while recording and restore it afterward</string>
+    <string name="bypass_coloros_screen_share_protection">Bypass ColorOS Screen Share Protection</string>
+    <string name="bypass_coloros_screen_share_protection_summary">Temporarily disable ColorOS screen share protection while recording and restore it afterward</string>
     <string name="bypass_focus_island">Bypass Xiaomi Focus Island Whitelist</string>
     <string name="bypass_focus_island_summary">Temporarily disconnect XMSF network when sending notifications to bypass the system whitelist</string>
     <string name="live_update_notification">Live-update Notification</string>
@@ -167,6 +171,10 @@
     <string name="error_recording_failed">Recording failed</string>
     <string name="error_permission_denied">Permission denied</string>
     <string name="error_screen_capture">Failed to initialize screen capture</string>
+    <string name="error_android_screen_share_protection_bypass">Couldn’t disable Android screen share protection. Recording will continue.</string>
+    <string name="error_android_screen_share_protection_restore">Couldn’t restore Android screen share protection. Check the system setting.</string>
+    <string name="error_coloros_screen_share_protection_bypass">Couldn’t disable ColorOS screen share protection. Recording will continue.</string>
+    <string name="error_coloros_screen_share_protection_restore">Couldn’t restore ColorOS screen share protection. Check the system setting.</string>
     <string name="error_encoder">Failed to initialize encoder</string>
     <string name="error_virtual_display">Failed to create virtual display</string>
 

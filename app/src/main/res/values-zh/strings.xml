@@ -62,9 +62,13 @@
     <string name="bypass_screen_share_protection">绕过小米屏幕共享保护</string>
     <string name="bypass_screen_share_protection_summary">录制期间临时关闭小米屏幕共享保护，并在录制结束后恢复</string>
     <string name="bypass_screen_share_protection_os4_summary">关闭小米屏幕共享保护</string>
+    <string name="bypass_android_screen_share_protection">绕过安卓屏幕共享保护</string>
+    <string name="bypass_android_screen_share_protection_summary">录制期间临时关闭安卓屏幕共享保护，并在录制结束后恢复</string>
+    <string name="bypass_coloros_screen_share_protection">绕过ColorOS屏幕共享保护</string>
+    <string name="bypass_coloros_screen_share_protection_summary">录制期间临时关闭ColorOS屏幕共享保护，并在录制结束后恢复</string>
     <string name="bypass_focus_island">绕过小米超级岛白名单</string>
     <string name="bypass_focus_island_summary">发送通知时临时断开 XMSF 网络以绕过系统白名单限制</string>
-    <string name="live_update_notification">实时更新通知(live-update)</string>
+    <string name="live_update_notification">实时更新通知</string>
     <string name="live_update_notification_summary">使用安卓原生的实时更新通知，而非小米超级岛</string>
     <string name="more_gallery_support">更多相册支持</string>
     <string name="more_gallery_support_summary">点按录屏已保存通知，使用可选的媒体操作打开</string>
@@ -167,6 +171,10 @@
     <string name="error_recording_failed">录制失败</string>
     <string name="error_permission_denied">权限被拒绝</string>
     <string name="error_screen_capture">屏幕捕获初始化失败</string>
+    <string name="error_android_screen_share_protection_bypass">关闭安卓屏幕共享保护失败，录制将继续</string>
+    <string name="error_android_screen_share_protection_restore">恢复安卓屏幕共享保护失败，请检查系统设置</string>
+    <string name="error_coloros_screen_share_protection_bypass">关闭ColorOS屏幕共享保护失败，录制将继续</string>
+    <string name="error_coloros_screen_share_protection_restore">恢复ColorOS屏幕共享保护失败，请检查系统设置</string>
     <string name="error_encoder">编码器初始化失败</string>
     <string name="error_virtual_display">虚拟显示器创建失败</string>
 

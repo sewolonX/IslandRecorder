@@ -19,6 +19,7 @@ class ScreenCaptureManager(private val context: Context) {
 
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
+    private var onProjectionStopped: (() -> Unit)? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -26,7 +27,12 @@ class ScreenCaptureManager(private val context: Context) {
             virtualDisplay?.release()
             virtualDisplay = null
             mediaProjection = null
+            onProjectionStopped?.invoke()
         }
+    }
+
+    fun setOnProjectionStoppedListener(listener: (() -> Unit)?) {
+        onProjectionStopped = listener
     }
 
     /**

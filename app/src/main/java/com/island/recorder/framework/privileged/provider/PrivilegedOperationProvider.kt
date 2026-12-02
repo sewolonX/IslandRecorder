@@ -10,6 +10,7 @@ import com.island.recorder.framework.privileged.RootMode
 import com.island.recorder.framework.privileged.ShizukuMode
 import com.island.recorder.framework.privileged.core.execution.dispatcher.runDirectPrivilegedOrNull
 import com.island.recorder.framework.privileged.core.execution.runtime.PrivilegedOperations
+import com.island.recorder.framework.privileged.core.execution.runtime.ScreenShareProtectionSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +37,7 @@ class PrivilegedOperationProvider(
         Timber.tag(TAG).e(e, "Failed to read HyperOS version")
         false
     }
+
 
     fun readPersistentScreenShareProtectionBypass(): Boolean? {
         if (!usesPersistentScreenShareProtectionBypass) return null
@@ -114,6 +116,24 @@ class PrivilegedOperationProvider(
 
     fun setScreenShareProtectionEnabled(enabled: Boolean): Boolean =
         callPrivileged { it.setScreenShareProtectionEnabled(enabled) }
+
+    fun readPlatformScreenShareProtection(
+        android: Boolean, colorOs: Boolean
+    ): ScreenShareProtectionSettings? {
+        val authorizer = selectedAvailableAuthorizer() ?: return null
+        return runDirectPrivilegedOrNull(authorizer) {
+            it.readPlatformScreenShareProtection(android, colorOs)
+        }
+    }
+
+    fun disablePlatformScreenShareProtection(android: Boolean, colorOs: Boolean): Boolean =
+        callPrivileged { it.disablePlatformScreenShareProtection(android, colorOs) }
+
+    fun restorePlatformScreenShareProtection(
+        settings: ScreenShareProtectionSettings, android: Boolean, colorOs: Boolean
+    ): Boolean = callPrivileged {
+        it.restorePlatformScreenShareProtection(settings, android, colorOs)
+    }
 
     fun setProjectMediaAllowed(
         packageName: String = context.packageName,

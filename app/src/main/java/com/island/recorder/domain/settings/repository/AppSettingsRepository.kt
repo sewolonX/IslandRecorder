@@ -21,6 +21,8 @@ enum class BooleanSetting {
     SkipStartConfirmation,
     StopOnLockScreen,
     BypassScreenShareProtection,
+    BypassAndroidScreenShareProtection,
+    BypassColorOsScreenShareProtection,
     BypassFocusIsland,
     HideLauncherIcon,
     LiveUpdateNotification,
