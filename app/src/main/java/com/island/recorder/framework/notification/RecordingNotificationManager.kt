@@ -96,7 +96,8 @@ class RecordingNotificationManager(
             tileStyle = tileStyle,
             title = countdownText ?: if (liveUpdate) {
                 context.getString(
-                    if (isPaused) R.string.notification_paused_title else R.string.notification_recording_title
+                    if (isPaused) R.string.notification_paused_title
+                    else R.string.notification_recording_title
                 ) + "\u00A0"
             } else {
                 context.getString(
@@ -106,7 +107,8 @@ class RecordingNotificationManager(
                 )
             },
             contentText = countdownText ?: context.getString(
-                if (isPaused) R.string.notification_paused_message else R.string.notification_recording_message
+                if (isPaused) R.string.notification_paused_message
+                else R.string.notification_recording_message
             ),
             bypassSuperIslandRestriction = bypass,
             countdownEndsAtMs = countdownEndsAtMs
@@ -118,7 +120,9 @@ class RecordingNotificationManager(
     fun updateNotification(notification: Notification, bypass: Boolean = false) {
         scope.launch {
             try {
-                runWithSuperIslandBypass(bypass && !settingsRepository.currentPreferences.liveUpdateNotification) {
+                runWithSuperIslandBypass(
+                    bypass && !settingsRepository.currentPreferences.liveUpdateNotification
+                ) {
                     notificationManager.notify(NOTIFICATION_ID, notification)
                 }
             } catch (e: CancellationException) {
@@ -202,7 +206,9 @@ class RecordingNotificationManager(
     ): Notification {
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setContentTitle(payload.title)
-            .setSmallIcon(if (liveUpdate) R.drawable.ic_focus_ticker else R.drawable.ic_record)
+            .setSmallIcon(
+                if (liveUpdate) R.drawable.ic_focus_ticker else R.drawable.ic_record
+            )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setWhen(payload.timerWhen)
@@ -228,7 +234,9 @@ class RecordingNotificationManager(
         builder.addAction(R.drawable.ic_stop, actions.stopTitle, actions.stop)
 
         return builder.build().apply {
-            if (!liveUpdate) extras.putAll(buildSuperIslandExtras(payload, actions))
+            if (!liveUpdate) {
+                extras.putAll(buildSuperIslandExtras(payload, actions))
+            }
         }
     }
 

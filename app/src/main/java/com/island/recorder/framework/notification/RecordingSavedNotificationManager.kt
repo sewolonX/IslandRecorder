@@ -117,9 +117,15 @@ class RecordingSavedNotificationManager(
         }
         val useAppChooser = settingsRepository.currentPreferences.moreGallerySupport
         val openUri = galleryUri ?: output.uri
-        val action = if (!useAppChooser && galleryUri != null) ACTION_REVIEW else Intent.ACTION_VIEW
+        val action = if (!useAppChooser && galleryUri != null) {
+            ACTION_REVIEW
+        } else {
+            Intent.ACTION_VIEW
+        }
         val baseIntent = Intent(action).apply {
-            if (action == ACTION_REVIEW) setPackage(PACKAGE_MIUI_GALLERY)
+            if (action == ACTION_REVIEW) {
+                setPackage(PACKAGE_MIUI_GALLERY)
+            }
             setDataAndType(openUri, MIME_TYPE_MP4)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
             if (output.isDocumentUri) {
@@ -127,7 +133,11 @@ class RecordingSavedNotificationManager(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
-        val viewIntent = if (useAppChooser) Intent.createChooser(baseIntent, null) else baseIntent
+        val viewIntent = if (useAppChooser) {
+            Intent.createChooser(baseIntent, null)
+        } else {
+            baseIntent
+        }
         return PendingIntent.getActivity(
             context,
             OPEN_REQUEST_CODE,
@@ -157,9 +167,7 @@ class RecordingSavedNotificationManager(
         )
     }
 
-    private fun deletePendingIntent(
-        output: RecordingOutput
-    ): PendingIntent {
+    private fun deletePendingIntent(output: RecordingOutput): PendingIntent {
         val intent = Intent(context, RecordingSavedActionReceiver::class.java).apply {
             action = ACTION_DELETE_RECORDING
             putExtra(EXTRA_URI, output.uri.toString())

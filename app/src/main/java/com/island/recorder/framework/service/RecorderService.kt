@@ -286,6 +286,21 @@ class RecorderService : Service() {
                 }
                 logStartupStep("startForeground completed")
 
+                // Preserve the upstream projection initialization order.
+                if (!privilegedOperations.usesPersistentScreenShareProtectionBypass) {
+                    val initialized = withContext(Dispatchers.Main) {
+                        screenCaptureManager.initializeProjection(resultCode, data)
+                    }
+                    if (!initialized) {
+                        _recordingState.value =
+                            RecordingState.Error(getString(R.string.error_screen_capture))
+                        requestTileRefresh(this@RecorderService)
+                        withContext(Dispatchers.Main) { stopSelf() }
+                        return@launch
+                    }
+                    logStartupStep("mediaProjection initialized")
+                }
+
                 countdownDeadline?.let { deadline ->
                     delay((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
                     val canStart = withContext(Dispatchers.Main) {
@@ -305,19 +320,6 @@ class RecorderService : Service() {
                 }
                 if (settings.bypassColorOsScreenShareProtection) {
                     applyPlatformProtectionWithRetries(android = false)
-                }
-                if (!privilegedOperations.usesPersistentScreenShareProtectionBypass) {
-                    val initialized = withContext(Dispatchers.Main) {
-                        screenCaptureManager.initializeProjection(resultCode, data)
-                    }
-                    if (!initialized) {
-                        _recordingState.value =
-                            RecordingState.Error(getString(R.string.error_screen_capture))
-                        requestTileRefresh(this@RecorderService)
-                        withContext(Dispatchers.Main) { stopSelf() }
-                        return@launch
-                    }
-                    logStartupStep("mediaProjection initialized")
                 }
                 if (privilegedOperations.usesPersistentScreenShareProtectionBypass) {
                     // The OS4 switch is the actual AppOp, independent of the legacy DataStore setting.
