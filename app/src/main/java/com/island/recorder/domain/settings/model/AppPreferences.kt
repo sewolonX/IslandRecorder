@@ -9,5 +9,7 @@ data class AppPreferences(
     val isFirstLaunch: Boolean = true,
     val authorizer: Authorizer = Authorizer.Shizuku,
     val hideLauncherIcon: Boolean = false,
+    val liveUpdateNotification: Boolean = true,
+    val moreGallerySupport: Boolean = true,
     val isLoaded: Boolean = false
 )

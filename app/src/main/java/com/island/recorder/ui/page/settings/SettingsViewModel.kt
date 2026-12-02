@@ -57,6 +57,8 @@ class SettingsViewModel(
             storageTreeUri = preferences.storageTreeUri,
             selectedAuthorizer = preferences.authorizer,
             hideLauncherIcon = preferences.hideLauncherIcon,
+            liveUpdateNotification = preferences.liveUpdateNotification,
+            moreGallerySupport = preferences.moreGallerySupport,
             capability = capability,
             isProjectMediaGranted = isProjectMediaGranted,
             usesPersistentScreenShareProtectionBypass =

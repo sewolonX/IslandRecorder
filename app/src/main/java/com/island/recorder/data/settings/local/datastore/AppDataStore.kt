@@ -30,6 +30,10 @@ class AppDataStore(
         val AUTHORIZER: Preferences.Key<String> = stringPreferencesKey("authorizer")
         val HIDE_LAUNCHER_ICON: Preferences.Key<Boolean> =
             booleanPreferencesKey("hide_launcher_icon")
+        val LIVE_UPDATE_NOTIFICATION: Preferences.Key<Boolean> =
+            booleanPreferencesKey("live_update_notification")
+        val MORE_GALLERY_SUPPORT: Preferences.Key<Boolean> =
+            booleanPreferencesKey("more_gallery_support")
         val FIRST_LAUNCH: Preferences.Key<Boolean> = booleanPreferencesKey("first_launch")
     }
 

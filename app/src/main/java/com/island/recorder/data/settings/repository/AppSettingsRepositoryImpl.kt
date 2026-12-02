@@ -104,6 +104,8 @@ class AppSettingsRepositoryImpl(
             isFirstLaunch = prefs[AppDataStore.FIRST_LAUNCH] ?: true,
             authorizer = safeValueOf(prefs[AppDataStore.AUTHORIZER], Authorizer.Shizuku),
             hideLauncherIcon = prefs[AppDataStore.HIDE_LAUNCHER_ICON] ?: false,
+            liveUpdateNotification = prefs[AppDataStore.LIVE_UPDATE_NOTIFICATION] ?: true,
+            moreGallerySupport = prefs[AppDataStore.MORE_GALLERY_SUPPORT] ?: true,
             isLoaded = true
         )
 
@@ -190,6 +192,8 @@ class AppSettingsRepositoryImpl(
             )
 
             BooleanSetting.HideLauncherIcon -> preferences.copy(hideLauncherIcon = value)
+            BooleanSetting.LiveUpdateNotification -> preferences.copy(liveUpdateNotification = value)
+            BooleanSetting.MoreGallerySupport -> preferences.copy(moreGallerySupport = value)
 
             BooleanSetting.FirstLaunch -> preferences.copy(isFirstLaunch = value)
         }
@@ -216,6 +220,8 @@ class AppSettingsRepositoryImpl(
                 AppDataStore.BYPASS_SCREEN_SHARE_PROTECTION
             BooleanSetting.BypassFocusIsland -> AppDataStore.BYPASS_FOCUS_ISLAND
             BooleanSetting.HideLauncherIcon -> AppDataStore.HIDE_LAUNCHER_ICON
+            BooleanSetting.LiveUpdateNotification -> AppDataStore.LIVE_UPDATE_NOTIFICATION
+            BooleanSetting.MoreGallerySupport -> AppDataStore.MORE_GALLERY_SUPPORT
             BooleanSetting.FirstLaunch -> AppDataStore.FIRST_LAUNCH
         }
 

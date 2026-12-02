@@ -23,6 +23,8 @@ enum class BooleanSetting {
     BypassScreenShareProtection,
     BypassFocusIsland,
     HideLauncherIcon,
+    LiveUpdateNotification,
+    MoreGallerySupport,
     FirstLaunch
 }
 

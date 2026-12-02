@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.os.SystemClock
@@ -14,8 +16,10 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.island.recorder.R
 import com.island.recorder.domain.recording.model.TileStyle
+import com.island.recorder.domain.settings.repository.AppSettingsRepository
 import com.island.recorder.framework.privileged.provider.PrivilegedOperationProvider
 import com.island.recorder.framework.service.RecorderService
+import com.island.recorder.ui.activity.MainActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,11 +35,13 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
+import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
 
 class RecordingNotificationManager(
     private val context: Context,
-    private val privilegedOperations: PrivilegedOperationProvider
+    private val privilegedOperations: PrivilegedOperationProvider,
+    private val settingsRepository: AppSettingsRepository
 ) {
 
     private val notificationManager =
@@ -62,8 +68,10 @@ class RecordingNotificationManager(
         private const val SUPER_ISLAND_HIGHLIGHT_COLOR = "#FB382F"
         private const val SUPER_ISLAND_BLOCKING_INTERVAL_MS = 500
         private const val SUPER_ISLAND_LOG_TAG = "IR-Island"
+        private const val EXPANDED_ICON_KEY = "miui.focus.pic_recording_profile"
         private const val ACTION_PAUSE_RESUME_REQUEST_CODE = 1
         private const val ACTION_STOP_REQUEST_CODE = 2
+        private const val CONTENT_REQUEST_CODE = 3
         private const val TICKER_ICON_KEY = "miui.focus.pic_ticker"
     }
 
@@ -78,6 +86,7 @@ class RecordingNotificationManager(
         bypass: Boolean = false,
         countdownEndsAtMs: Long? = null
     ): Notification {
+        val liveUpdate = settingsRepository.currentPreferences.liveUpdateNotification
         val countdownText = countdownEndsAtMs?.let {
             context.getString(R.string.notification_recording_countdown)
         }
@@ -85,23 +94,31 @@ class RecordingNotificationManager(
             durationMs = durationMs,
             isPaused = isPaused,
             tileStyle = tileStyle,
-            title = countdownText ?: (context.getString(
-                if (isPaused) R.string.notification_paused_title else R.string.notification_recording_title
-            ) + "\u00A0"),
+            title = countdownText ?: if (liveUpdate) {
+                context.getString(
+                    if (isPaused) R.string.notification_paused_title else R.string.notification_recording_title
+                ) + "\u00A0"
+            } else {
+                context.getString(
+                    if (isPaused) R.string.notification_paused_title_upstream
+                    else R.string.notification_recording_title_upstream,
+                    formatDuration(durationMs)
+                )
+            },
             contentText = countdownText ?: context.getString(
                 if (isPaused) R.string.notification_paused_message else R.string.notification_recording_message
             ),
             bypassSuperIslandRestriction = bypass,
             countdownEndsAtMs = countdownEndsAtMs
         )
-        val actions = createActions(payload)
-        return buildNotification(payload, actions)
+        val actions = createActions(payload, liveUpdate)
+        return buildNotification(payload, actions, liveUpdate)
     }
 
     fun updateNotification(notification: Notification, bypass: Boolean = false) {
         scope.launch {
             try {
-                runWithSuperIslandBypass(bypass) {
+                runWithSuperIslandBypass(bypass && !settingsRepository.currentPreferences.liveUpdateNotification) {
                     notificationManager.notify(NOTIFICATION_ID, notification)
                 }
             } catch (e: CancellationException) {
@@ -117,7 +134,7 @@ class RecordingNotificationManager(
         block: suspend () -> Unit
     ) = withContext(Dispatchers.IO) {
         superIslandMutex.withLock {
-            if (!bypass) {
+            if (!bypass || settingsRepository.currentPreferences.liveUpdateNotification) {
                 block()
                 return@withLock
             }
@@ -180,13 +197,13 @@ class RecordingNotificationManager(
 
     private fun buildNotification(
         payload: RecordingNotificationPayload,
-        actions: RecordingNotificationActions
+        actions: RecordingNotificationActions,
+        liveUpdate: Boolean
     ): Notification {
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setContentTitle(payload.title)
-            .setSmallIcon(R.drawable.ic_focus_ticker)
+            .setSmallIcon(if (liveUpdate) R.drawable.ic_focus_ticker else R.drawable.ic_record)
             .setOngoing(true)
-            .setRequestPromotedOngoing(true)
             .setOnlyAlertOnce(true)
             .setWhen(payload.timerWhen)
             .setShowWhen(true)
@@ -194,6 +211,11 @@ class RecordingNotificationManager(
             .setChronometerCountDown(payload.isCountingDown)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
+        if (liveUpdate) {
+            builder.setRequestPromotedOngoing(true)
+        } else {
+            builder.setContentIntent(checkNotNull(actions.content))
+        }
         if (payload.isCountingDown) {
             builder.setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         } else {
@@ -206,11 +228,22 @@ class RecordingNotificationManager(
         builder.addAction(R.drawable.ic_stop, actions.stopTitle, actions.stop)
 
         return builder.build().apply {
-            extras.putAll(buildSuperIslandExtras(payload, actions))
+            if (!liveUpdate) extras.putAll(buildSuperIslandExtras(payload, actions))
         }
     }
 
-    private fun createActions(payload: RecordingNotificationPayload): RecordingNotificationActions {
+    private fun createActions(
+        payload: RecordingNotificationPayload,
+        liveUpdate: Boolean
+    ): RecordingNotificationActions {
+        val contentPendingIntent = if (liveUpdate) null else PendingIntent.getActivity(
+            context,
+            CONTENT_REQUEST_CODE,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         val pauseResumeAction = if (payload.isPaused) {
             RecorderService.ACTION_RESUME_RECORDING
         } else {
@@ -233,6 +266,7 @@ class RecordingNotificationManager(
         )
 
         return RecordingNotificationActions(
+            content = contentPendingIntent,
             pauseResume = pauseResumePendingIntent,
             stop = stopPendingIntent,
             stopTitle = context.getString(
@@ -261,23 +295,21 @@ class RecordingNotificationManager(
             )
             put("timerSystemCurrent", payload.now)
         }
+        val expandedStatus = context.getString(
+            when {
+                payload.isCountingDown -> R.string.notification_recording_countdown_status
+                payload.isPaused -> R.string.notification_paused_status
+                else -> R.string.notification_recording_status
+            }
+        )
         val islandTitle = if (payload.isCountingDown) {
             context.getString(R.string.notification_recording_countdown_island)
         } else {
             null
         }
-        val pauseIconKey = if (payload.isPaused) {
-            "miui.focus.pic_resume"
-        } else {
-            "miui.focus.pic_pause"
-        }
-        val pauseIconDarkKey = if (payload.isPaused) {
-            "miui.focus.pic_resume_dark"
-        } else {
-            "miui.focus.pic_pause_dark"
-        }
         val stopIconKey = "miui.focus.pic_stop"
-        val stopIconDarkKey = "miui.focus.pic_stop_dark"
+        val pauseResumeIconKey = "miui.focus.pic_pause_resume"
+        val pauseResumeIconDarkKey = "miui.focus.pic_pause_resume_dark"
 
         val focusParam = JSONObject().apply {
             put(
@@ -295,9 +327,17 @@ class RecordingNotificationManager(
                     put("tickerPic", TICKER_ICON_KEY)
                     put("tickerPicDark", TICKER_ICON_KEY)
                     put("param_island", buildSuperIslandArea(timerInfo, islandTitle))
+                    // Xiaomi template 12: stacked text and timer with a round action button.
                     put(
-                        "animTextInfo",
-                        buildSuperIslandTimerAnimation(timerInfo, payload)
+                        "chatInfo",
+                        JSONObject().apply {
+                            put("picProfile", EXPANDED_ICON_KEY)
+                            // An omitted package uses the sender's launcher icon.
+                            // An empty package makes the template hide the badge when lookup fails.
+                            put("appIconPkg", "")
+                            put("title", expandedStatus)
+                            put("timerInfo", timerInfo)
+                        }
                     )
                     put(
                         "actions",
@@ -308,8 +348,8 @@ class RecordingNotificationManager(
                                         put("actionIntentType", 0)
                                         put("action", "miui.focus.action_1")
                                         put("type", 0)
-                                        put("actionIcon", pauseIconKey)
-                                        put("actionIconDark", pauseIconDarkKey)
+                                        put("actionIcon", pauseResumeIconKey)
+                                        put("actionIconDark", pauseResumeIconDarkKey)
                                     }
                                 )
                             }
@@ -319,9 +359,7 @@ class RecordingNotificationManager(
                                     put("action", "miui.focus.action_2")
                                     put("type", 0)
                                     put("actionIcon", stopIconKey)
-                                    put("actionIconDark", stopIconDarkKey)
-                                    put("actionTextColor", "#FB382F")
-                                    put("actionTextColorDark", "#FB382F")
+                                    put("actionIconDark", stopIconKey)
                                 }
                             )
                         }
@@ -333,7 +371,7 @@ class RecordingNotificationManager(
         return Bundle().apply {
             putString("miui.focus.param", focusParam.toString())
             putBundle("miui.focus.actions", buildSuperIslandActions(actions, payload.isCountingDown))
-            putBundle("miui.focus.pics", buildSuperIslandPictures(payload.tileStyle))
+            putBundle("miui.focus.pics", buildSuperIslandPictures(payload))
         }
     }
 
@@ -387,32 +425,6 @@ class RecordingNotificationManager(
             )
         }
 
-    private fun buildSuperIslandTimerAnimation(
-        timerInfo: JSONObject,
-        payload: RecordingNotificationPayload
-    ): JSONObject =
-        JSONObject().apply {
-            put("timerInfo", timerInfo)
-            put(
-                "animIconInfo",
-                JSONObject().apply {
-                    put("type", 1)
-                    put("src", "voiceWaveBig")
-                    put("number", 0)
-                    val animate = !payload.isPaused && !payload.isCountingDown
-                    put("loop", animate)
-                    put("autoplay", animate)
-                }
-            )
-            put(
-                "picInfo",
-                JSONObject().apply {
-                    put("type", 1)
-                    put("pic", TICKER_ICON_KEY)
-                }
-            )
-        }
-
     private fun buildSuperIslandActions(
         actions: RecordingNotificationActions,
         isCountingDown: Boolean
@@ -429,9 +441,9 @@ class RecordingNotificationManager(
         putParcelable("miui.focus.action_2", stopAction)
     }
 
-    private fun buildSuperIslandPictures(tileStyle: TileStyle): Bundle =
+    private fun buildSuperIslandPictures(payload: RecordingNotificationPayload): Bundle =
         Bundle().apply {
-            val tickerIconRes = if (tileStyle == TileStyle.APP_ICON) {
+            val tickerIconRes = if (payload.tileStyle == TileStyle.APP_ICON) {
                 R.drawable.ic_focus_ticker
             } else {
                 R.drawable.ic_focus_ticker_recorder
@@ -440,31 +452,37 @@ class RecordingNotificationManager(
                 "miui.focus.pic_ticker",
                 Icon.createWithResource(context, tickerIconRes)
             )
-            putParcelable(
-                "miui.focus.pic_pause",
-                Icon.createWithResource(context, R.drawable.ic_focus_pause_light)
-            )
-            putParcelable(
-                "miui.focus.pic_resume",
-                Icon.createWithResource(context, R.drawable.ic_focus_resume_light)
-            )
+            putParcelable(EXPANDED_ICON_KEY, createExpandedIslandIcon(tickerIconRes))
+            if (!payload.isCountingDown) {
+                val lightIcon = if (payload.isPaused) {
+                    R.drawable.ic_focus_resume_light
+                } else {
+                    R.drawable.ic_focus_pause_light
+                }
+                val darkIcon = if (payload.isPaused) {
+                    R.drawable.ic_focus_resume
+                } else {
+                    R.drawable.ic_focus_pause
+                }
+                putParcelable("miui.focus.pic_pause_resume", Icon.createWithResource(context, lightIcon))
+                putParcelable("miui.focus.pic_pause_resume_dark", Icon.createWithResource(context, darkIcon))
+            }
             putParcelable(
                 "miui.focus.pic_stop",
-                Icon.createWithResource(context, R.drawable.ic_focus_stop_light)
-            )
-            putParcelable(
-                "miui.focus.pic_pause_dark",
-                Icon.createWithResource(context, R.drawable.ic_focus_pause)
-            )
-            putParcelable(
-                "miui.focus.pic_resume_dark",
-                Icon.createWithResource(context, R.drawable.ic_focus_resume)
-            )
-            putParcelable(
-                "miui.focus.pic_stop_dark",
                 Icon.createWithResource(context, R.drawable.ic_focus_stop)
             )
         }
+
+    private fun createExpandedIslandIcon(iconRes: Int): Icon {
+        val size = 224
+        val inset = 36
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        checkNotNull(context.getDrawable(iconRes)).apply {
+            setBounds(inset, inset, size - inset, size - inset)
+            draw(Canvas(bitmap))
+        }
+        return Icon.createWithBitmap(bitmap)
+    }
 
     private fun restoreXmsfNetworkIfNeeded() {
         val targetUid = xmsfUid ?: return
@@ -505,10 +523,23 @@ class RecordingNotificationManager(
     }
 
     private data class RecordingNotificationActions(
+        val content: PendingIntent?,
         val pauseResume: PendingIntent,
         val stop: PendingIntent,
         val stopTitle: String,
         val pauseResumeTitle: String,
         val pauseResumeIconRes: Int
     )
+
+    private fun formatDuration(ms: Long): String {
+        val totalSeconds = ms / 1000
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
+        val seconds = totalSeconds % 60
+        return if (hours > 0) {
+            String.format(Locale.ROOT, "%02d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
+        }
+    }
 }

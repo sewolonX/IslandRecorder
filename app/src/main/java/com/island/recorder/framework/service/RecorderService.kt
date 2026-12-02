@@ -29,6 +29,7 @@ import com.island.recorder.domain.recording.model.RecordingState
 import com.island.recorder.domain.recording.model.ScreenOrientation
 import com.island.recorder.domain.recording.model.TileStyle
 import com.island.recorder.domain.recording.provider.RecordingStorageProvider
+import com.island.recorder.domain.settings.repository.AppSettingsRepository
 import com.island.recorder.framework.notification.RecordingNotificationManager
 import com.island.recorder.framework.notification.RecordingSavedNotificationManager
 import com.island.recorder.framework.privileged.core.infrastructure.lifecycle.RecordingRootProcessSession
@@ -71,7 +72,7 @@ class RecorderService : Service() {
 
     private val recordingNotificationManager: RecordingNotificationManager by inject()
     private val recordingSavedNotificationManager by lazy {
-        RecordingSavedNotificationManager(this)
+        RecordingSavedNotificationManager(this, get<AppSettingsRepository>())
     }
     private val screenCaptureManager: ScreenCaptureManager by inject()
 

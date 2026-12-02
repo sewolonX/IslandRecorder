@@ -64,6 +64,12 @@
     <string name="bypass_screen_share_protection_os4_summary">关闭小米屏幕共享保护</string>
     <string name="bypass_focus_island">绕过小米超级岛白名单</string>
     <string name="bypass_focus_island_summary">发送通知时临时断开 XMSF 网络以绕过系统白名单限制</string>
+    <string name="live_update_notification">实时更新通知(live-update)</string>
+    <string name="live_update_notification_summary">使用安卓原生的实时更新通知，而非小米超级岛</string>
+    <string name="more_gallery_support">更多相册支持</string>
+    <string name="more_gallery_support_summary">点按录屏已保存通知，使用可选的媒体操作打开</string>
+    <string name="notification_recording_title_upstream">正在录制 · %s</string>
+    <string name="notification_paused_title_upstream">已暂停 · %s</string>
     <string name="shizuku_status_authorized">已授权</string>
     <string name="shizuku_status_not_authorized">未授权</string>
     <string name="shizuku_status_tap_to_authorize">点击以授权</string>
@@ -137,6 +143,9 @@
     <string name="notification_recording_title">正在录制</string>
     <string name="notification_recording_countdown">即将开始录制</string>
     <string name="notification_recording_countdown_island">即将录屏</string>
+    <string name="notification_recording_countdown_status">即将录屏</string>
+    <string name="notification_recording_status">屏幕录制</string>
+    <string name="notification_paused_status">已暂停</string>
     <string name="notification_recording_message">正在录制屏幕…</string>
     <string name="notification_paused_title">已暂停</string>
     <string name="notification_paused_message">点击继续</string>

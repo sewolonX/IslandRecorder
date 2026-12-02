@@ -11,6 +11,8 @@ data class SettingsState(
     val storageTreeUri: String = "",
     val selectedAuthorizer: Authorizer = Authorizer.Shizuku,
     val hideLauncherIcon: Boolean = false,
+    val liveUpdateNotification: Boolean = true,
+    val moreGallerySupport: Boolean = true,
     val capability: DeviceCapability = DeviceCapability(RootMode.None, ShizukuMode.NotRunning),
     val isProjectMediaGranted: Boolean = false,
     val usesPersistentScreenShareProtectionBypass: Boolean = false,

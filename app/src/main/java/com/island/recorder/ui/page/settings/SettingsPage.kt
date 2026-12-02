@@ -489,6 +489,26 @@ fun SettingsPage(
                             }
                         }
                     )
+                    SwitchPreference(
+                        title = stringResource(R.string.live_update_notification),
+                        summary = stringResource(R.string.live_update_notification_summary),
+                        checked = uiState.liveUpdateNotification,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                appSettingsRepo.putBoolean(BooleanSetting.LiveUpdateNotification, enabled)
+                            }
+                        }
+                    )
+                    SwitchPreference(
+                        title = stringResource(R.string.more_gallery_support),
+                        summary = stringResource(R.string.more_gallery_support_summary),
+                        checked = uiState.moreGallerySupport,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                appSettingsRepo.putBoolean(BooleanSetting.MoreGallerySupport, enabled)
+                            }
+                        }
+                    )
                     SettingsDropdownPreference(
                         useGlass = glassEnabled,
                         backdrop = backdrop,

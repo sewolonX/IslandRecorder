@@ -31,7 +31,7 @@ val coreModule = module {
     single<PermissionChecker> { AndroidPermissionChecker(androidContext()) }
     single { LauncherIconManager(androidContext()) }
     factory { ScreenCaptureManager(androidContext()) }
-    factory { RecordingNotificationManager(androidContext(), get()) }
+    factory { RecordingNotificationManager(androidContext(), get(), get()) }
     factory { AudioRecorder() }
     factory { AudioEncoder() }
     factory { params ->

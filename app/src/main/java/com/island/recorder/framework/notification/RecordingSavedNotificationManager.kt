@@ -19,11 +19,13 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.island.recorder.R
 import com.island.recorder.domain.recording.model.RecordingOutput
+import com.island.recorder.domain.settings.repository.AppSettingsRepository
 import timber.log.Timber
 import kotlin.math.roundToInt
 
 class RecordingSavedNotificationManager(
-    private val context: Context
+    private val context: Context,
+    private val settingsRepository: AppSettingsRepository
 ) {
 
     private val notificationManager = context.getSystemService(NotificationManager::class.java)
@@ -113,8 +115,11 @@ class RecordingSavedNotificationManager(
         } else {
             output.uri
         }
+        val useMediaAction = settingsRepository.currentPreferences.moreGallerySupport
         val openUri = galleryUri ?: output.uri
-        val baseIntent = Intent(Intent.ACTION_VIEW).apply {
+        val action = if (useMediaAction && galleryUri != null) ACTION_REVIEW else Intent.ACTION_VIEW
+        val baseIntent = Intent(action).apply {
+            if (action == ACTION_REVIEW) setPackage(PACKAGE_MIUI_GALLERY)
             setDataAndType(openUri, MIME_TYPE_MP4)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
             if (output.isDocumentUri) {
@@ -122,7 +127,7 @@ class RecordingSavedNotificationManager(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
-        val viewIntent = Intent.createChooser(baseIntent, null)
+        val viewIntent = if (useMediaAction) baseIntent else Intent.createChooser(baseIntent, null)
         return PendingIntent.getActivity(
             context,
             OPEN_REQUEST_CODE,
@@ -231,6 +236,8 @@ class RecordingSavedNotificationManager(
         const val SAVED_NOTIFICATION_ID = 111
 
         private const val CHANNEL_ID = "recording_saved_high_channel"
+        private const val ACTION_REVIEW = "com.android.camera.action.REVIEW"
+        private const val PACKAGE_MIUI_GALLERY = "com.miui.gallery"
         private const val MIME_TYPE_MP4 = "video/mp4"
         private const val OPEN_REQUEST_CODE = 13
         private const val SHARE_REQUEST_OFFSET = 10_000
