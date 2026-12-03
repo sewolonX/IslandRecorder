@@ -17,7 +17,7 @@ espressoCore = "3.7.0"
 [plugins]
 island-application = { id = "island.android.application" }
 island-library = { id = "island.android.library" }
-
+island-test = { id = "island.android.test" }
 agp-lib = { id = "com.android.library", version.ref = "agp" }
 agp-app = { id = "com.android.application", version.ref = "agp" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
