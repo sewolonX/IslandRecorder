@@ -169,12 +169,15 @@
     <!-- Errors -->
     <string name="error_storage_full">Not enough storage space</string>
     <string name="error_recording_failed">Recording failed</string>
+    <string name="error_platform_protection_prepare">Couldn’t disable screen share protection. Recording was cancelled.</string>
+    <string name="error_platform_protection_in_use">A recording request is already starting.</string>
+    <string name="error_platform_protection_restore_pending">Couldn’t restore screen share protection. Check the system setting; restoration will be retried.</string>
     <string name="error_permission_denied">Permission denied</string>
     <string name="error_screen_capture">Failed to initialize screen capture</string>
-    <string name="error_android_screen_share_protection_bypass">Couldn’t disable Android screen share protection. Recording will continue.</string>
-    <string name="error_android_screen_share_protection_restore">Couldn’t restore Android screen share protection. Check the system setting.</string>
-    <string name="error_coloros_screen_share_protection_bypass">Couldn’t disable ColorOS screen share protection. Recording will continue.</string>
-    <string name="error_coloros_screen_share_protection_restore">Couldn’t restore ColorOS screen share protection. Check the system setting.</string>
+    <string name="error_android_screen_share_protection_bypass">Couldn’t disable Android screen share protection. Recording was cancelled.</string>
+    <string name="error_android_screen_share_protection_restore">Couldn’t restore Android screen share protection. Check the system setting; restoration will be retried.</string>
+    <string name="error_coloros_screen_share_protection_bypass">Couldn’t disable ColorOS screen share protection. Recording was cancelled.</string>
+    <string name="error_coloros_screen_share_protection_restore">Couldn’t restore ColorOS screen share protection. Check the system setting; restoration will be retried.</string>
     <string name="error_encoder">Failed to initialize encoder</string>
     <string name="error_virtual_display">Failed to create virtual display</string>
 

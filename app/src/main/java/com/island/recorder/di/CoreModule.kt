@@ -21,6 +21,7 @@ import com.island.recorder.framework.privileged.core.infrastructure.recycler.Shi
 import com.island.recorder.framework.privileged.provider.DeviceCapabilityProvider
 import com.island.recorder.framework.privileged.provider.DeviceCapabilityProviderImpl
 import com.island.recorder.framework.privileged.provider.PrivilegedOperationProvider
+import com.island.recorder.framework.privileged.provider.ScreenShareProtectionCoordinator
 import com.island.recorder.framework.storage.SafRecordingStorageProviderImpl
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
@@ -68,4 +69,5 @@ val coreModule = module {
     }
     single { ShizukuHookRecycler() }
     single { PrivilegedOperationProvider(androidContext(), get(), get(), get()) }
+    single { ScreenShareProtectionCoordinator(androidContext(), get()) }
 }

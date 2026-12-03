@@ -33,7 +33,7 @@ import com.island.recorder.domain.recording.provider.RecordingStorageProvider
 import com.island.recorder.domain.settings.repository.AppSettingsRepository
 import com.island.recorder.framework.notification.RecordingNotificationManager
 import com.island.recorder.framework.notification.RecordingSavedNotificationManager
-import com.island.recorder.framework.privileged.core.execution.runtime.ScreenShareProtectionSettings
+import com.island.recorder.framework.privileged.provider.ScreenShareProtectionCoordinator
 import com.island.recorder.framework.privileged.core.infrastructure.lifecycle.RecordingRootProcessSession
 import com.island.recorder.framework.privileged.provider.PrivilegedOperationProvider
 import kotlinx.coroutines.CancellationException
@@ -69,6 +69,7 @@ class RecorderService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val privilegedOperations: PrivilegedOperationProvider by inject()
     private val rootProcessSession: RecordingRootProcessSession by inject()
+    private val protectionCoordinator: ScreenShareProtectionCoordinator by inject()
     private val appScope: CoroutineScope by inject()
     private val recordingStorageProvider: RecordingStorageProvider by inject()
 
@@ -97,7 +98,7 @@ class RecorderService : Service() {
     private var currentSettings: RecordingSettings? = null
     private var touchVisualizationEnabled = false
     private var screenShareProtectionDisabledForRecording = false
-    private var platformScreenShareProtectionBeforeRecording: ScreenShareProtectionSettings? = null
+    private var platformProtectionToken: String? = null
     private var stopOnLockScreen = false
 
     private var lastHdrState = false
@@ -134,6 +135,7 @@ class RecorderService : Service() {
         const val EXTRA_RESULT_DATA = "result_data"
         const val EXTRA_SETTINGS = "settings"
         const val EXTRA_START_WITH_COUNTDOWN = "start_with_countdown"
+        const val EXTRA_PROTECTION_TOKEN = "protection_token"
         const val DIAGNOSTIC_FPS_TAG = "IR-Fps"
         const val STARTUP_TIMING_TAG = "IR-Startup"
         const val VIDEO_FPS_LOG_WINDOW_US = 2_000_000L
@@ -178,10 +180,14 @@ class RecorderService : Service() {
                         resultCode,
                         resultData,
                         settings,
-                        intent.getBooleanExtra(EXTRA_START_WITH_COUNTDOWN, false)
+                        intent.getBooleanExtra(EXTRA_START_WITH_COUNTDOWN, false),
+                        intent.getStringExtra(EXTRA_PROTECTION_TOKEN)
                     )
                 } else {
                     appScope.launch(Dispatchers.IO) {
+                        intent.getStringExtra(EXTRA_PROTECTION_TOKEN)?.let { token ->
+                            protectionCoordinator.restore(token)
+                        }
                         rootProcessSession.releaseRecorderService()
                     }
                     stopSelf()
@@ -204,7 +210,8 @@ class RecorderService : Service() {
         resultCode: Int,
         data: Intent,
         settings: RecordingSettings,
-        startWithCountdown: Boolean
+        startWithCountdown: Boolean,
+        protectionToken: String?
     ) {
         val startupStartElapsedMs = SystemClock.elapsedRealtime()
         var lastStartupMarkElapsedMs = startupStartElapsedMs
@@ -220,14 +227,45 @@ class RecorderService : Service() {
             lastStartupMarkElapsedMs = now
         }
 
+        suspend fun initializePersistentProjection(): Boolean {
+            // HyperOS 4 keeps its user-selected AppOp independently of temporary platform settings.
+            val bypassed = withContext(Dispatchers.IO) {
+                privilegedOperations.readPersistentScreenShareProtectionBypass()
+            }
+            Timber.tag(STARTUP_TIMING_TAG).i(
+                "HyperOS 4 screen share protection before recording: bypassed=$bypassed"
+            )
+            if (bypassed == null) {
+                Timber.w("Unable to check HyperOS 4 screen share protection with selected authorizer")
+            }
+            val initialized = withContext(Dispatchers.Main) {
+                screenCaptureManager.initializeProjection(resultCode, data)
+            }
+            if (!initialized) {
+                _recordingState.value =
+                    RecordingState.Error(getString(R.string.error_screen_capture))
+                requestTileRefresh(this@RecorderService)
+                withContext(Dispatchers.Main) { stopSelf() }
+                return false
+            }
+            logStartupStep("mediaProjection initialized")
+            return true
+        }
+
         logStartupStep("startRecording entered")
 
         if (_recordingState.value !is RecordingState.Idle) {
             Timber.w("Recording already in progress")
+            protectionToken?.takeIf { it != platformProtectionToken }?.let { token ->
+                appScope.launch(Dispatchers.IO) { protectionCoordinator.restore(token) }
+            }
             return
         }
         if (cleanupJob?.isActive == true) {
             Timber.w("Recording cleanup is still in progress")
+            protectionToken?.takeIf { it != platformProtectionToken }?.let { token ->
+                appScope.launch(Dispatchers.IO) { protectionCoordinator.restore(token) }
+            }
             return
         }
         if (settings.audioSource.usesMicrophone() && !hasRecordAudioPermission()) {
@@ -235,9 +273,20 @@ class RecorderService : Service() {
             _recordingState.value =
                 RecordingState.Error(getString(R.string.permission_audio_required))
             requestTileRefresh(this)
+            protectionToken?.let { token ->
+                appScope.launch(Dispatchers.IO) { protectionCoordinator.restore(token) }
+            }
             stopSelf()
             return
         }
+        if ((settings.bypassAndroidScreenShareProtection ||
+                settings.bypassColorOsScreenShareProtection) && protectionToken == null
+        ) {
+            Timber.e("Platform protection was not prepared before MediaProjection consent")
+            stopSelf()
+            return
+        }
+        platformProtectionToken = protectionToken
         currentSettings = settings
         stopOnLockScreen = settings.stopOnLockScreen
 
@@ -250,6 +299,11 @@ class RecorderService : Service() {
 
         startJob = serviceScope.launch {
             try {
+                if (protectionToken != null && !protectionCoordinator.isHandedOff(protectionToken)) {
+                    Timber.e("Screen share protection handoff is missing")
+                    withContext(Dispatchers.Main) { stopRecording() }
+                    return@launch
+                }
                 var countdownDeadline: Long? = null
                 // Start foreground service on the main thread after firewall preparation.
                 var foregroundServiceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
@@ -286,7 +340,8 @@ class RecorderService : Service() {
                 }
                 logStartupStep("startForeground completed")
 
-                // Preserve the upstream projection initialization order.
+                val temporaryPlatformBypass = settings.bypassAndroidScreenShareProtection ||
+                    settings.bypassColorOsScreenShareProtection
                 if (!privilegedOperations.usesPersistentScreenShareProtectionBypass) {
                     val initialized = withContext(Dispatchers.Main) {
                         screenCaptureManager.initializeProjection(resultCode, data)
@@ -299,6 +354,9 @@ class RecorderService : Service() {
                         return@launch
                     }
                     logStartupStep("mediaProjection initialized")
+                } else if (temporaryPlatformBypass) {
+                    // Temporary protection was applied before consent; do not wait for countdown.
+                    if (!initializePersistentProjection()) return@launch
                 }
 
                 countdownDeadline?.let { deadline ->
@@ -315,34 +373,10 @@ class RecorderService : Service() {
                     if (!canStart) return@launch
                     logStartupStep("countdown completed")
                 }
-                if (settings.bypassAndroidScreenShareProtection) {
-                    applyPlatformProtectionWithRetries(android = true)
-                }
-                if (settings.bypassColorOsScreenShareProtection) {
-                    applyPlatformProtectionWithRetries(android = false)
-                }
-                if (privilegedOperations.usesPersistentScreenShareProtectionBypass) {
-                    // The OS4 switch is the actual AppOp, independent of the legacy DataStore setting.
-                    val bypassed = withContext(Dispatchers.IO) {
-                        privilegedOperations.readPersistentScreenShareProtectionBypass()
-                    }
-                    Timber.tag(STARTUP_TIMING_TAG).i(
-                        "HyperOS 4 screen share protection before recording: bypassed=$bypassed"
-                    )
-                    if (bypassed == null) {
-                        Timber.w("Unable to check HyperOS 4 screen share protection with selected authorizer")
-                    }
-                    val initialized = withContext(Dispatchers.Main) {
-                        screenCaptureManager.initializeProjection(resultCode, data)
-                    }
-                    if (!initialized) {
-                        _recordingState.value =
-                            RecordingState.Error(getString(R.string.error_screen_capture))
-                        requestTileRefresh(this@RecorderService)
-                        withContext(Dispatchers.Main) { stopSelf() }
-                        return@launch
-                    }
-                    logStartupStep("mediaProjection initialized")
+                if (privilegedOperations.usesPersistentScreenShareProtectionBypass &&
+                    !temporaryPlatformBypass
+                ) {
+                    if (!initializePersistentProjection()) return@launch
                 }
 
                 // Root/Shizuku privileged calls may initialize app_process/binder wrappers; keep them off main.
@@ -1025,12 +1059,32 @@ class RecorderService : Service() {
                 } catch (e: Exception) {
                     Timber.e(e, "Error releasing recording notification updates")
                 }
-                withContext(Dispatchers.Main) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
+                try {
+                    withContext(Dispatchers.Main) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                    }
+                } catch (e: Exception) {
+                    Timber.e(e, "Error removing recording notification")
                 }
 
-                restorePlatformProtectionWithRetries(android = true)
-                restorePlatformProtectionWithRetries(android = false)
+                platformProtectionToken?.let { token ->
+                    if (!protectionCoordinator.restore(token)) {
+                        val (android, colorOs) = protectionCoordinator.pendingPlatforms()
+                        withContext(Dispatchers.Main) {
+                            if (android) Toast.makeText(this@RecorderService,
+                                R.string.error_android_screen_share_protection_restore,
+                                Toast.LENGTH_LONG).show()
+                            if (colorOs) Toast.makeText(this@RecorderService,
+                                R.string.error_coloros_screen_share_protection_restore,
+                                Toast.LENGTH_LONG).show()
+                            if (!android && !colorOs) Toast.makeText(this@RecorderService,
+                                R.string.error_platform_protection_restore_pending,
+                                Toast.LENGTH_LONG).show()
+                        }
+                    } else {
+                        platformProtectionToken = null
+                    }
+                }
                 rootProcessSession.releaseRecorderService()
 
                 withContext(Dispatchers.Main) {
@@ -1044,91 +1098,6 @@ class RecorderService : Service() {
         }
     }
 
-    private suspend fun applyPlatformProtectionWithRetries(android: Boolean) {
-        val platform = if (android) "Android" else "ColorOS"
-        val original = withContext(Dispatchers.IO) {
-            repeat(3) { attempt ->
-                val snapshot = privilegedOperations.readPlatformScreenShareProtection(
-                    android, !android
-                )
-                if (snapshot != null) return@withContext snapshot
-                Timber.w("$platform protection read attempt ${attempt + 1} failed")
-                if (attempt < 2) delay(200L)
-            }
-            null
-        }
-        if (original == null) {
-            showPlatformProtectionToast(android, restoring = false)
-            return
-        }
-        val previous = platformScreenShareProtectionBeforeRecording
-        // Save each original value before attempting its write.
-        platformScreenShareProtectionBeforeRecording = ScreenShareProtectionSettings(
-            androidDisabled = if (android) original.androidDisabled else previous?.androidDisabled,
-            colorOsEnabled = if (android) previous?.colorOsEnabled else original.colorOsEnabled,
-            restoreAndroid = android || previous?.restoreAndroid == true,
-            restoreColorOs = !android || previous?.restoreColorOs == true
-        )
-        val applied = withContext(Dispatchers.IO) {
-            repeat(3) { attempt ->
-                if (privilegedOperations.disablePlatformScreenShareProtection(android, !android)) {
-                    return@withContext true
-                }
-                Timber.w("$platform protection bypass attempt ${attempt + 1} failed")
-                if (attempt < 2) delay(200L)
-            }
-            false
-        }
-        Timber.tag(STARTUP_TIMING_TAG).i(
-            "$platform screen share protection disabled success=$applied"
-        )
-        if (!applied) showPlatformProtectionToast(android, restoring = false)
-    }
-
-    private suspend fun restorePlatformProtectionWithRetries(android: Boolean): Boolean {
-        val original = platformScreenShareProtectionBeforeRecording ?: return true
-        if (android && !original.restoreAndroid || !android && !original.restoreColorOs) return true
-        val platform = if (android) "Android" else "ColorOS"
-        repeat(3) { attempt ->
-            val restored = privilegedOperations.restorePlatformScreenShareProtection(
-                original, android, !android
-            )
-            if (restored) {
-                val remaining = original.copy(
-                    restoreAndroid = original.restoreAndroid && !android,
-                    restoreColorOs = original.restoreColorOs && android
-                )
-                platformScreenShareProtectionBeforeRecording =
-                    remaining.takeIf { it.restoreAndroid || it.restoreColorOs }
-                Timber.tag(STARTUP_TIMING_TAG).i(
-                    "$platform screen share protection restored on attempt ${attempt + 1}"
-                )
-                return true
-            }
-            Timber.w("$platform screen share protection restore attempt ${attempt + 1} failed")
-            if (attempt < 2) delay(200L)
-        }
-        Timber.e("$platform screen share protection could not be restored")
-        showPlatformProtectionToast(android, restoring = true)
-        return false
-    }
-
-    private suspend fun showPlatformProtectionToast(android: Boolean, restoring: Boolean) {
-        val message = when {
-            android && restoring -> R.string.error_android_screen_share_protection_restore
-            android -> R.string.error_android_screen_share_protection_bypass
-            restoring -> R.string.error_coloros_screen_share_protection_restore
-            else -> R.string.error_coloros_screen_share_protection_bypass
-        }
-        withContext(Dispatchers.Main) {
-            Toast.makeText(
-                this@RecorderService,
-                message,
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    }
-
     override fun onDestroy() {
         super.onDestroy()
         screenCaptureManager.setOnProjectionStoppedListener(null)
@@ -1138,6 +1107,10 @@ class RecorderService : Service() {
 
         if (_recordingState.value !is RecordingState.Idle) {
             stopRecording()
+        } else if (cleanupJob?.isActive != true) {
+            platformProtectionToken?.let { token ->
+                appScope.launch(Dispatchers.IO) { protectionCoordinator.restore(token) }
+            }
         }
         appScope.launch(Dispatchers.IO) {
             recordingNotificationManager.release()

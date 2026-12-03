@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,6 +54,7 @@ import com.island.recorder.framework.privileged.RootMode
 import com.island.recorder.framework.privileged.ShizukuMode
 import com.island.recorder.framework.privileged.provider.DeviceCapabilityProvider
 import com.island.recorder.framework.privileged.core.infrastructure.lifecycle.RecordingRootProcessSession
+import com.island.recorder.framework.privileged.provider.ScreenShareProtectionCoordinator
 import com.island.recorder.framework.service.RecorderService
 import com.island.recorder.ui.common.permission.PermissionRequester
 import com.island.recorder.ui.theme.IslandRecorderTheme
@@ -81,8 +83,12 @@ class RecordingShortcutActivity : ComponentActivity() {
     private val permissionChecker: PermissionChecker by inject()
     private val appScope: CoroutineScope by inject()
     private val rootProcessSession: RecordingRootProcessSession by inject()
+    private val protectionCoordinator: ScreenShareProtectionCoordinator by inject()
     private var rootProcessSessionOwner = 0L
     private var projectionRequested = false
+    private var projectionLaunchInProgress = false
+    private var protectionToken: String? = null
+    private var preparedSettings: RecordingSettings? = null
     private var startWithCountdown = false
     private lateinit var permissionRequester: PermissionRequester
 
@@ -99,39 +105,84 @@ class RecordingShortcutActivity : ComponentActivity() {
     private val mediaProjectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == RESULT_OK && result.data != null) {
-            lifecycleScope.launch {
-                val settings = appSettingsRepo.recordingSettingsFlow.first()
-                if (RecorderService.recordingState.value !is RecordingState.Idle) {
-                    finish()
-                    return@launch
-                }
-                val intent =
-                    Intent(this@RecordingShortcutActivity, RecorderService::class.java).apply {
+        if (protectionToken == null) {
+            if (result.resultCode == RESULT_OK && result.data != null) {
+                lifecycleScope.launch {
+                    val settings = appSettingsRepo.recordingSettingsFlow.first()
+                    if (RecorderService.recordingState.value !is RecordingState.Idle) {
+                        finish()
+                        return@launch
+                    }
+                    val intent = Intent(this@RecordingShortcutActivity, RecorderService::class.java).apply {
                         action = RecorderService.ACTION_START_RECORDING
                         putExtra(RecorderService.EXTRA_RESULT_CODE, result.resultCode)
                         putExtra(RecorderService.EXTRA_RESULT_DATA, result.data)
                         putExtra(RecorderService.EXTRA_SETTINGS, settings)
                         putExtra(RecorderService.EXTRA_START_WITH_COUNTDOWN, startWithCountdown)
                     }
+                    if (appSettingsRepo.currentPreferences.authorizer == Authorizer.Root) {
+                        withContext(Dispatchers.IO) {
+                            rootProcessSession.handOffToRecorderService(rootProcessSessionOwner)
+                        }
+                    }
+                    try {
+                        startService(intent)
+                    } catch (e: Exception) {
+                        withContext(Dispatchers.IO) {
+                            rootProcessSession.releaseRecorderService()
+                        }
+                        throw e
+                    }
+                    finish()
+                }
+            } else {
+                Timber.w("MediaProjection permission denied")
+                finish()
+            }
+            return@registerForActivityResult
+        }
+        appScope.launch(Dispatchers.Main) {
+            val token = protectionToken
+            val settings = preparedSettings
+            try {
+                if (result.resultCode != RESULT_OK || result.data == null || settings == null ||
+                    RecorderService.recordingState.value !is RecordingState.Idle
+                ) {
+                    if (result.resultCode != RESULT_OK) {
+                        Timber.w("MediaProjection permission denied")
+                    }
+                    token?.let { restoreProtection(it) }
+                    return@launch
+                }
+                val intent = Intent(this@RecordingShortcutActivity, RecorderService::class.java).apply {
+                    action = RecorderService.ACTION_START_RECORDING
+                    putExtra(RecorderService.EXTRA_RESULT_CODE, result.resultCode)
+                    putExtra(RecorderService.EXTRA_RESULT_DATA, result.data)
+                    putExtra(RecorderService.EXTRA_SETTINGS, settings)
+                    putExtra(RecorderService.EXTRA_START_WITH_COUNTDOWN, startWithCountdown)
+                    token?.let { putExtra(RecorderService.EXTRA_PROTECTION_TOKEN, it) }
+                }
                 if (appSettingsRepo.currentPreferences.authorizer == Authorizer.Root) {
                     withContext(Dispatchers.IO) {
                         rootProcessSession.handOffToRecorderService(rootProcessSessionOwner)
                     }
                 }
-                try {
-                    startService(intent)
-                } catch (e: Exception) {
-                    withContext(Dispatchers.IO) {
-                        rootProcessSession.releaseRecorderService()
-                    }
-                    throw e
+                if (token != null && !protectionCoordinator.handOff(token)) {
+                    throw IllegalStateException("Failed to hand off screen share protection")
                 }
+                checkNotNull(startService(intent)) { "Recorder service did not start" }
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to start recorder service")
+                token?.let { restoreProtection(it) }
+                withContext(Dispatchers.IO) { rootProcessSession.releaseRecorderService() }
+                Toast.makeText(
+                    this@RecordingShortcutActivity,
+                    R.string.error_recording_failed,
+                    Toast.LENGTH_LONG
+                ).show()
+            } finally {
                 finish()
             }
-        } else {
-            Timber.w("MediaProjection permission denied")
-            finish()
         }
     }
 
@@ -149,15 +200,104 @@ class RecordingShortcutActivity : ComponentActivity() {
                 if (startWithCountdown) finish()
                 return@launch
             }
-            launchMediaProjection()
+            launchMediaProjection(settings)
         }
     }
 
-    private fun launchMediaProjection() {
-        if (projectionRequested) return
-        projectionRequested = true
-        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        mediaProjectionLauncher.launch(manager.createScreenCaptureIntent())
+    private fun launchMediaProjection(settings: RecordingSettings) {
+        if (projectionRequested || projectionLaunchInProgress) return
+        if (!settings.bypassAndroidScreenShareProtection &&
+            !settings.bypassColorOsScreenShareProtection
+        ) {
+            projectionRequested = true
+            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            mediaProjectionLauncher.launch(manager.createScreenCaptureIntent())
+            return
+        }
+        projectionLaunchInProgress = true
+        appScope.launch(Dispatchers.IO) {
+            try {
+                val preparation = protectionCoordinator.prepare(
+                    settings.bypassAndroidScreenShareProtection,
+                    settings.bypassColorOsScreenShareProtection
+                )
+                if (!preparation.success) {
+                    withContext(Dispatchers.Main) {
+                        showPreparationFailure(preparation)
+                        finish()
+                    }
+                    return@launch
+                }
+                withContext(Dispatchers.Main) {
+                    protectionToken = preparation.token
+                    if (isFinishing || isDestroyed) {
+                        preparation.token?.let { protectionCoordinator.restore(it) }
+                        return@withContext
+                    }
+                    preparedSettings = settings
+                    val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                    val request = manager.createScreenCaptureIntent()
+                    projectionRequested = true
+                    mediaProjectionLauncher.launch(request)
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to request MediaProjection permission")
+                protectionToken?.let { restoreProtection(it) }
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@RecordingShortcutActivity,
+                        R.string.error_recording_failed,
+                        Toast.LENGTH_LONG
+                    ).show()
+                    finish()
+                }
+            } finally {
+                withContext(Dispatchers.Main) { projectionLaunchInProgress = false }
+            }
+        }
+    }
+
+    private suspend fun restoreProtection(token: String) {
+        if (!protectionCoordinator.restore(token)) {
+            showRestoreFailure()
+        }
+    }
+
+    private suspend fun showPreparationFailure(
+        preparation: ScreenShareProtectionCoordinator.Preparation
+    ) {
+        if (preparation.inUse) {
+            Toast.makeText(this, R.string.error_platform_protection_in_use,
+                Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (preparation.failedAndroid) {
+            Toast.makeText(this, R.string.error_android_screen_share_protection_bypass,
+                Toast.LENGTH_LONG).show()
+        }
+        if (preparation.failedColorOs) {
+            Toast.makeText(this, R.string.error_coloros_screen_share_protection_bypass,
+                Toast.LENGTH_LONG).show()
+        }
+        if (!preparation.failedAndroid && !preparation.failedColorOs && preparation.restored) {
+            Toast.makeText(this, R.string.error_platform_protection_prepare,
+                Toast.LENGTH_LONG).show()
+        }
+        if (!preparation.restored) {
+            showRestoreFailure()
+        }
+    }
+
+    private suspend fun showRestoreFailure() {
+        val (android, colorOs) = protectionCoordinator.pendingPlatforms()
+        withContext(Dispatchers.Main) {
+            if (android) Toast.makeText(this@RecordingShortcutActivity,
+                R.string.error_android_screen_share_protection_restore, Toast.LENGTH_LONG).show()
+            if (colorOs) Toast.makeText(this@RecordingShortcutActivity,
+                R.string.error_coloros_screen_share_protection_restore, Toast.LENGTH_LONG).show()
+            if (!android && !colorOs) Toast.makeText(this@RecordingShortcutActivity,
+                R.string.error_platform_protection_restore_pending, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun hasRecordAudioPermission(): Boolean =
@@ -173,9 +313,19 @@ class RecordingShortcutActivity : ComponentActivity() {
             ?: rootProcessSession.newShortcutOwner()
         permissionRequester = PermissionRequester(this, permissionChecker)
         projectionRequested = savedInstanceState?.getBoolean(PROJECTION_REQUESTED_KEY) == true
+        val preparationInterrupted =
+            savedInstanceState?.getBoolean(PREPARATION_IN_PROGRESS_KEY) == true
+        protectionToken = savedInstanceState?.getString(PROTECTION_TOKEN_KEY)
+        preparedSettings = savedInstanceState?.getParcelable(PREPARED_SETTINGS_KEY, RecordingSettings::class.java)
         startWithCountdown = savedInstanceState?.getBoolean(START_WITH_COUNTDOWN_KEY) == true
 
         if (RecorderService.recordingState.value !is RecordingState.Idle) {
+            finish()
+            return
+        }
+
+        // The previous Activity owns any unfinished preparation and restores it on destruction.
+        if (preparationInterrupted && !projectionRequested) {
             finish()
             return
         }
@@ -199,7 +349,7 @@ class RecordingShortcutActivity : ComponentActivity() {
                     }
                 }
                 if (missingPermissions.isEmpty()) {
-                    launchMediaProjection()
+                    launchMediaProjection(settings)
                 } else {
                     countdownPermissionsLauncher.launch(missingPermissions.toTypedArray())
                 }
@@ -483,7 +633,14 @@ class RecordingShortcutActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (!isChangingConfigurations) {
+            val token = protectionToken
             appScope.launch(Dispatchers.IO) {
+                token?.let {
+                    if (!protectionCoordinator.restoreIfActivityOwned(it)) {
+                        Timber.e("Pending screen share protection could not be restored")
+                        showRestoreFailure()
+                    }
+                }
                 rootProcessSession.releaseShortcut(rootProcessSessionOwner)
             }
         }
@@ -493,6 +650,9 @@ class RecordingShortcutActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putLong(ROOT_SESSION_OWNER_KEY, rootProcessSessionOwner)
         outState.putBoolean(PROJECTION_REQUESTED_KEY, projectionRequested)
+        outState.putBoolean(PREPARATION_IN_PROGRESS_KEY, projectionLaunchInProgress)
+        outState.putString(PROTECTION_TOKEN_KEY, protectionToken)
+        outState.putParcelable(PREPARED_SETTINGS_KEY, preparedSettings)
         outState.putBoolean(START_WITH_COUNTDOWN_KEY, startWithCountdown)
         super.onSaveInstanceState(outState)
     }
@@ -500,6 +660,9 @@ class RecordingShortcutActivity : ComponentActivity() {
     private companion object {
         private const val ROOT_SESSION_OWNER_KEY = "root_session_owner"
         private const val PROJECTION_REQUESTED_KEY = "projection_requested"
+        private const val PREPARATION_IN_PROGRESS_KEY = "preparation_in_progress"
+        private const val PROTECTION_TOKEN_KEY = "protection_token"
+        private const val PREPARED_SETTINGS_KEY = "prepared_settings"
         private const val START_WITH_COUNTDOWN_KEY = "start_with_countdown"
         val DialogContentHorizontalPadding = 24.dp
         val DialogContentVerticalPadding = 24.dp

@@ -126,13 +126,20 @@ class PrivilegedOperationProvider(
         }
     }
 
-    fun disablePlatformScreenShareProtection(android: Boolean, colorOs: Boolean): Boolean =
-        callPrivileged { it.disablePlatformScreenShareProtection(android, colorOs) }
+    fun disablePlatformScreenShareProtection(android: Boolean, colorOs: Boolean): Boolean {
+        val authorizer = selectedAvailableAuthorizer() ?: return false
+        return runDirectPrivilegedOrNull(authorizer) {
+            it.disablePlatformScreenShareProtection(android, colorOs)
+        } ?: false
+    }
 
     fun restorePlatformScreenShareProtection(
         settings: ScreenShareProtectionSettings, android: Boolean, colorOs: Boolean
-    ): Boolean = callPrivileged {
-        it.restorePlatformScreenShareProtection(settings, android, colorOs)
+    ): Boolean {
+        val authorizer = selectedAvailableAuthorizer() ?: return false
+        return runDirectPrivilegedOrNull(authorizer) {
+            it.restorePlatformScreenShareProtection(settings, android, colorOs)
+        } ?: false
     }
 
     fun setProjectMediaAllowed(
